@@ -1,105 +1,72 @@
 # Kai Item Modifier
 
-Ever wanted to change just one item, without installing a whole overhaul or digging through the game's database files?
-
-A lighter backpack? A different weight for an item? Your own balance, one property at a time?
-
-Why not? It's your game.
+Ever wanted to change just one item without installing an entire overhaul? Give your favorite attachment a little more ergonomics, lighten a backpack, or make it bigger on the inside.
 
 **Pick your item. Pick your property. Set your value. Have fun.**
 
-## Features
+KIM is a small server mod for people who prefer editing JSON directly. Bring your own item template IDs and property names. No GUI, item browser, client plugin or extra mod dependencies.
 
-- Modify existing numeric item properties directly through a single JSON configuration file.
-- Configure multiple items and properties independently by item template ID.
-- Set absolute values, rather than applying global multipliers.
-- Validates item IDs, property names, numeric types and duplicate entries before applying the configuration.
-- Rejects the entire configuration if validation fails; attempts to roll back if applying a change fails.
-- Logs the old and new values in the SPT server console.
-- No GUI, client plugin, or additional mod dependency.
-- Changes item templates in server memory, without directly editing the original database files.
+## Installation and upgrades
 
-## Installation
+1. Close the game and server. Back up your profile and any existing KIM config.
+2. Extract the release ZIP into your SPT root folder.
+3. Edit `SPT_Runtime/user/mods/KaiItemModifier/config.json` before starting the server. If upgrading from 0.1.0, you can restore your old config unchanged.
+4. Start the server and check the `[KIM]` messages. Restart after editing.
 
-1. Close the game and SPT server.
-2. Extract the downloaded release ZIP into your SPT root folder.
-3. Check that the DLL and config.json are inside `SPT_Runtime/user/mods/KaiItemModifier/`.
-4. Edit config.json as desired.
-5. Start the server and look for `[KIM]` messages in the server console.
+**The bundled GP-25 recoil pad example is active by default.** Use `{}` to apply no changes. The backpack example below is opt-in.
 
 ## Configuration
 
-This is intentionally a JSON-only tool for users who prefer editing configuration files directly. There is no GUI or item browser. You need to know the item template ID, property name and appropriate value.
+Each item ID maps to a set of paths and absolute numeric values. Start inside the item's outer `_props`. Use the exact JSON names, including capitalization. Separate steps with dots and count array entries from zero.
 
-The bundled config.json is a working example, not a neutral preset. It changes the in-game GP-25 accessory kit recoil pad:
+The following example combines the original recoil pad settings with a 6 × 9 internal grid for the Transformer Backpack.
 
 ```json
 {
   "5a0c59791526d8dba737bba7": {
     "Ergonomics": 50,
     "Recoil": -50
+  },
+  "56e33680d2720be2748b4576": {
+    "Grids.0._props.cellsH": 6,
+    "Grids.0._props.cellsV": 9
   }
 }
 ```
 
-Leave it as-is to try the example, replace it with your own settings, or use an empty JSON object (`{}`) to apply no changes.
+Read `Grids.0._props.cellsH` as “open Grids, select its first entry, open that entry’s _props, then set cellsH.” Keep the inner `_props` in the path. Each path is one quoted key. Pasting the entire Grids array will fail validation. The two changes affect the first compartment's width and height. Other compartments and the bag’s external dimensions are left alone.
 
-Use exact, case-sensitive JSON property names from the SPT item database. Values are absolute numbers, not multipliers. Restart the server after editing the configuration.
+## Before resizing or uninstalling
 
-## What makes it different?
+**Back up your profile and empty every affected container before shrinking it, disabling KIM or removing a resize rule.** Items stored outside the restored grid may become inaccessible. The same risk applies if an invalid config prevents your resize rules from loading. Check the server log before opening your profile.
 
-Many item-tuning mods offer predefined adjustments for particular categories. KIM instead lets you specify an item template ID and its existing numeric properties directly. It does not offer curated balance presets or a graphical interface. If you are comfortable with JSON and want individual control, this tool is for you.
+To uninstall, empty resized containers while the mod is still active, close the game and server, remove the KaiItemModifier folder and restart.
 
-## Compatibility
+## Compatibility and limits
 
-Tested in-game on SPT 5.0.0 on Windows with the included GP-25 recoil pad example.
+Tested on SPT 5.0.0 with the GP-25 recoil pad and Transformer Backpack. Fika compatibility unknown.
 
-This is an SPT-only server-side C# mod. No BepInEx plugin is required. Fika compatibility and other SPT versions have not been verified.
-
-## Known Limitations
-
-- Only existing, writable, non-null numeric properties on item templates are supported.
-- Strings, booleans, arrays, nested objects and null values cannot be edited.
-- Numeric type validation does not guarantee that values make sense in the game.
-- Other mods that edit the same properties may override or be overridden by KIM depending on load order.
-- Arbitrary item properties and mod-added items have not been comprehensively tested.
-- No GUI, live editing, or automatic item/property discovery.
-- The bundled example changes gameplay immediately when the server starts.
-
-To uninstall, close the game and server, remove only the KaiItemModifier folder from the mods directory, then restart. KIM does not write changes to the original item database files; this is not a guarantee that other mods or gameplay effects on saved profiles are reversed.
+- KIM edits existing, writable, non-null numeric properties in memory. The original database files stay untouched.
+- Paths can cross supported nested model objects and indexed arrays/lists. Dictionaries, strings, booleans, nulls, struct traversal and replacing collection elements directly are unsupported. KIM cannot add or remove entries.
+- KIM validates the whole config first. One invalid entry rejects all changes. If applying a change fails, KIM attempts to roll back the batch.
+- KIM checks types and paths. You decide whether the values make sense in game. Other mods may override the same settings. Support for every item or layout is not guaranteed.
 
 ## License
 
-This is unfinished software. No guarantees. No warranty.
+This is unfinished software. No guarantees. No warranty. No promises of future updates.
 
-**It's "Cheap."**
+**It's “Cheap.”**
 
-Released under CC0 1.0 Universal.
+Released under CC0 1.0 Universal. Modify it, break it, fix it, redistribute it, or publish your own version. If you make it better, that's exactly what we hoped for.
 
-Modify it, break it, fix it, redistribute it, or publish your own version. Do whatever you want with it.
+## Credits & AI Disclosure
 
-If you make it better, that's exactly what we hoped for.
+**The “Cheap” SENPAI & The “Synthetic” KAI**
 
-## Credits
+Human direction, design decisions and in-game testing by SENPAI. AI-generated code, artwork, documentation and development assistance by KAI (ChatGPT).
 
-**The "Cheap" SENPAI & The "Synthetic" KAI**
+Thanks to Hidd for the Transformer Backpack example. No game assets or game binaries are included.
 
-Human direction, concept and in-game testing by SENPAI.
+## Building on Windows
 
-AI-generated code, artwork and development assistance by KAI (ChatGPT).
-
-No game assets or game binaries are included in this release.
-
-## Build from source
-
-On Windows, install the .NET 10 SDK and use a local SPT 5.0.0 installation. The build references the installed SPT server assemblies; they are not included with this project.
-
-From the repository folder, run:
-
-```cmd
-BUILD.cmd "C:\SPT"
-```
-
-Pass your actual SPT installation root if different. The script builds the DLL and creates an installation-ready ZIP in the release directory. It does not modify your SPT installation. The build log is written to build.log.
-
-For support, open an issue in the source repository and include the relevant server log.
+Install the .NET 10 SDK. Run `BUILD.cmd` for an installation at `C:\SPT`, or run `BUILD.cmd "D:\YourSPT"` from Command Prompt. The script references your local SPT assemblies. It stages the mod under `release/SPT_Runtime/user/mods/KaiItemModifier/`. Zip the staged SPT_Runtime folder for distribution. Keep the existing LICENSE.md in the repository.

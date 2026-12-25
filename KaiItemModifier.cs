@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -19,7 +21,7 @@ public sealed record ModMetadata : IModMetadata
     public string Name { get; init; } = "KaiItemModifier";
     public string Author { get; init; } = "TheCheapSENPAI";
     public List<string>? Contributors { get; init; } = ["KAI (ChatGPT)"];
-    public SemanticVersioning.Version Version { get; init; } = new("0.1.0");
+    public SemanticVersioning.Version Version { get; init; } = new("0.2.0");
     public SemanticVersioning.Range SptVersion { get; init; } = new("5.0.0");
     public bool HasPrepatcher { get; init; } = false;
     public List<string>? Incompatibilities { get; init; }
@@ -32,7 +34,7 @@ public sealed record ModMetadata : IModMetadata
 public sealed class ItemModifier(TemplateTable table, ModHelper modHelper, ISptLogger<ItemModifier> logger) : IOnLoad
 {
     private sealed record Change(
-        string Id, string Name, TemplateItemProperties Target,
+        string Id, string Name, object Target,
         PropertyInfo Property, object Before, object After);
 
     private static readonly HashSet<Type> NumericTypes =
@@ -67,6 +69,8 @@ public sealed class ItemModifier(TemplateTable table, ModHelper modHelper, ISptL
                 // Record first, in case a setter changes state before throwing.
                 applied.Add(change);
                 change.Property.SetValue(change.Target, change.After);
+                if (!Equals(change.Property.GetValue(change.Target), change.After))
+                    throw new InvalidOperationException($"{change.Id}.{change.Name}: setter did not retain the requested value.");
             }
         }
         catch (Exception ex)
@@ -75,7 +79,12 @@ public sealed class ItemModifier(TemplateTable table, ModHelper modHelper, ISptL
             for (int i = applied.Count - 1; i >= 0; i--)
             {
                 var change = applied[i];
-                try { change.Property.SetValue(change.Target, change.Before); }
+                try
+                {
+                    change.Property.SetValue(change.Target, change.Before);
+                    if (!Equals(change.Property.GetValue(change.Target), change.Before))
+                        throw new InvalidOperationException($"{change.Id}.{change.Name}: rollback value mismatch.");
+                }
                 catch (Exception restoreError) { failures.Add(restoreError); }
             }
             if (failures.Count != 0)
@@ -94,16 +103,6 @@ public sealed class ItemModifier(TemplateTable table, ModHelper modHelper, ISptL
         if (root.ValueKind != JsonValueKind.Object)
             throw new FormatException("config.json must contain an object keyed by item ID.");
 
-        var properties = typeof(TemplateItemProperties)
-            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.GetMethod?.IsPublic == true && p.SetMethod?.IsPublic == true
-                && p.GetIndexParameters().Length == 0
-                && !p.SetMethod.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(IsExternalInit))
-                && p.GetCustomAttribute<JsonIgnoreAttribute>() is null
-                && NumericTypes.Contains(Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType))
-            .ToDictionary(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? p.Name,
-                          StringComparer.Ordinal);
-
         var result = new List<Change>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in root.EnumerateObject())
@@ -120,19 +119,94 @@ public sealed class ItemModifier(TemplateTable table, ModHelper modHelper, ISptL
             foreach (var field in entry.Value.EnumerateObject())
             {
                 token.ThrowIfCancellationRequested();
-                if (!names.Add(field.Name) || !properties.TryGetValue(field.Name, out var property))
-                    throw new FormatException($"{id}: duplicate or unsupported numeric property {field.Name}");
+                if (!names.Add(field.Name))
+                    throw new FormatException($"{id}: duplicate property path {field.Name}");
+                var (target, property) = ResolveNumericProperty(item.Properties, field.Name);
+                if (result.Any(c => ReferenceEquals(c.Target, target) && c.Property.Equals(property)))
+                    throw new FormatException($"{id}.{field.Name}: duplicate target property.");
                 if (field.Value.ValueKind != JsonValueKind.Number)
                     throw new FormatException($"{id}.{field.Name}: expected a JSON number.");
-                var before = property.GetValue(item.Properties)
+                var before = property.GetValue(target)
                     ?? throw new FormatException($"{id}.{field.Name}: property is null on this item.");
                 var after = field.Value.Deserialize(property.PropertyType)
                     ?? throw new FormatException($"{id}.{field.Name}: null value.");
                 if (after is double d && !double.IsFinite(d) || after is float f && !float.IsFinite(f))
                     throw new FormatException($"{id}.{field.Name}: value must be finite.");
-                result.Add(new Change(id, field.Name, item.Properties, property, before, after));
+                result.Add(new Change(id, field.Name, target, property, before, after));
             }
         }
         return result;
+    }
+
+    // Paths are relative to the item's _props. Numeric segments index an
+    // existing array/list; they never create, resize or replace a collection.
+    private static (object Target, PropertyInfo Property) ResolveNumericProperty(
+        TemplateItemProperties root, string path)
+    {
+        var parts = path.Split('.');
+        if (parts.Length == 0 || parts.Any(string.IsNullOrWhiteSpace))
+            throw new FormatException($"{path}: invalid property path.");
+
+        object current = root;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            var part = parts[i];
+            bool last = i == parts.Length - 1;
+            if (current is IList list)
+            {
+                if (last)
+                    throw new FormatException($"{path}: direct array/list element replacement is not supported.");
+                if (current is Array array && (array.Rank != 1 || array.GetLowerBound(0) != 0))
+                    throw new FormatException($"{path}: unsupported array shape.");
+                if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                    || part != index.ToString(CultureInfo.InvariantCulture)
+                    || index < 0 || index >= list.Count)
+                    throw new FormatException($"{path}: invalid or out-of-range array/list index {part}.");
+                current = list[index]
+                    ?? throw new FormatException($"{path}: array/list element is null.");
+                EnsureTraversable(current, path);
+                continue;
+            }
+
+            EnsureTraversable(current, path);
+            // Only model properties are traversed; never walk framework
+            // collection internals, dictionaries or arbitrary runtime objects.
+            var matches = current.GetType()
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(p => p.GetMethod?.IsPublic == true
+                    && p.GetIndexParameters().Length == 0
+                    && p.GetCustomAttribute<JsonIgnoreAttribute>() is null
+                    && string.Equals(p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? p.Name,
+                        part, StringComparison.Ordinal))
+                .ToArray();
+            if (matches.Length != 1)
+                throw new FormatException($"{path}: unknown or ambiguous property {part}.");
+            var property = matches[0];
+
+            if (last)
+            {
+                if (property.SetMethod?.IsPublic != true
+                    || property.SetMethod.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(IsExternalInit))
+                    || !NumericTypes.Contains(Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType))
+                    throw new FormatException($"{path}: unsupported or read-only numeric property.");
+                return (current, property);
+            }
+
+            current = property.GetValue(current)
+                ?? throw new FormatException($"{path}: intermediate property {part} is null.");
+            EnsureTraversable(current, path);
+        }
+        throw new FormatException($"{path}: expected a numeric property.");
+    }
+
+    private static void EnsureTraversable(object value, string path)
+    {
+        if (value is IList && value is not string)
+            return;
+        var type = value.GetType();
+        // Boxed structs would be modified only as copies.
+        if (!type.IsClass || value is string || value is IEnumerable
+            || type.Assembly != typeof(TemplateItemProperties).Assembly)
+            throw new FormatException($"{path}: unsupported intermediate object {type.Name}.");
     }
 }
