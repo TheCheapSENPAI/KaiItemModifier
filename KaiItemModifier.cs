@@ -21,8 +21,8 @@ public sealed record ModMetadata : IModMetadata
     public string Name { get; init; } = "KaiItemModifier";
     public string Author { get; init; } = "TheCheapSENPAI";
     public List<string>? Contributors { get; init; } = ["KAI (ChatGPT)"];
-    public SemanticVersioning.Version Version { get; init; } = new("0.2.0");
-    public SemanticVersioning.Range SptVersion { get; init; } = new("5.0.0");
+    public SemanticVersioning.Version Version { get; init; } = new("0.2.1");
+    public SemanticVersioning.Range SptVersion { get; init; } = new("~5.0.0");
     public bool HasPrepatcher { get; init; } = false;
     public List<string>? Incompatibilities { get; init; }
     public Dictionary<string, SemanticVersioning.Range>? ModDependencies { get; init; }
@@ -44,13 +44,41 @@ public sealed class ItemModifier(TemplateTable table, ModHelper modHelper, ISptL
         typeof(float), typeof(double), typeof(decimal)
     ];
 
+    private const string DefaultConfig = """
+{
+  "5a0c59791526d8dba737bba7": {
+    "Ergonomics": 50,
+    "Recoil": -50
+  }
+}
+""";
+
+    private async Task<string> ReadConfigAsync(string path, CancellationToken token)
+    {
+        try { return await File.ReadAllTextAsync(path, token); }
+        catch (FileNotFoundException)
+        {
+            // Publish a complete file without replacing any existing destination.
+            var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await File.WriteAllTextAsync(temp, DefaultConfig + Environment.NewLine, token);
+                token.ThrowIfCancellationRequested();
+                File.Move(temp, path, overwrite: false);
+                logger.Info("[KIM] Created config.json with the GP-25 example.", null);
+            }
+            finally { File.Delete(temp); }
+            return await File.ReadAllTextAsync(path, token);
+        }
+    }
+
     public async Task OnLoadAsync(CancellationToken cancellationToken)
     {
         List<Change> changes;
         try
         {
             var config = System.IO.Path.Combine(modHelper.GetAbsolutePathToModFolder(typeof(ItemModifier).Assembly), "config.json");
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(config, cancellationToken));
+            using var doc = JsonDocument.Parse(await ReadConfigAsync(config, cancellationToken));
             changes = Validate(doc.RootElement, cancellationToken);
         }
         catch (OperationCanceledException) { throw; }

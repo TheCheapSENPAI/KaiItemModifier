@@ -6,20 +6,35 @@ Ever wanted to change just one item without installing an entire overhaul? Give 
 
 KIM is a small server mod for people who prefer editing JSON directly. Bring your own item template IDs and property names. No GUI, item browser, client plugin or extra mod dependencies.
 
-## Installation and upgrades
+## First installation
 
-1. Close the game and server. Back up your profile and any existing KIM config.
-2. Extract the release ZIP into your SPT root folder.
-3. Edit `SPT_Runtime/user/mods/KaiItemModifier/config.json` before starting the server. If upgrading from 0.1.0, you can restore your old config unchanged.
-4. Start the server and check the `[KIM]` messages. Restart after editing.
+1. Close the game and server. Extract the release ZIP into your SPT root folder.
+2. **Start the SPT server once.** Wait for `[KIM] Created config.json with the GP-25 example.` and let the server finish starting. You don't need to launch the game.
+3. **Stop the server before editing** `SPT_Runtime/user/mods/KaiItemModifier/config.json`.
+4. Save your changes, restart the server and check the KIM log before opening your profile.
 
-**The bundled GP-25 recoil pad example is active by default.** Use `{}` to apply no changes. The backpack example below is opt-in.
+The generated GP-25 settings are active on the first run. Use `{}` to apply no changes. A blank file or invalid JSON is rejected and left untouched.
 
-## Configuration
+## Updating from an earlier version
 
-Each item ID maps to a set of paths and absolute numeric values. Start inside the item's outer `_props`. Use the exact JSON names, including capitalization. Separate steps with dots and count array entries from zero.
+Close the game and server. Back up your profile and config. Extract the DLL-only ZIP over your installation. **Keep your mod folder and config.json.** KIM reads existing settings without rewriting them. It creates the default file only when missing.
 
-The following example combines the original recoil pad settings with a 6 × 9 internal grid for the Transformer Backpack.
+## Example 1 — GP-25 recoil pad
+
+This is the generated config. Direct properties use their exact names. These numbers set the final values for the item properties.
+
+```json
+{
+  "5a0c59791526d8dba737bba7": {
+    "Ergonomics": 50,
+    "Recoil": -50
+  }
+}
+```
+
+## Example 2 — GP-25 plus a 6 × 9 Transformer Backpack
+
+This complete example mixes direct and nested properties in one file. If you already have custom rules, merge the backpack entry into your existing object. Separate item entries with a comma. Don't paste two complete JSON objects back to back.
 
 ```json
 {
@@ -34,7 +49,18 @@ The following example combines the original recoil pad settings with a 6 × 9 in
 }
 ```
 
-Read `Grids.0._props.cellsH` as “open Grids, select its first entry, open that entry’s _props, then set cellsH.” Keep the inner `_props` in the path. Each path is one quoted key. Pasting the entire Grids array will fail validation. The two changes affect the first compartment's width and height. Other compartments and the bag’s external dimensions are left alone.
+### How nested paths work
+
+Start inside the item's outer `_props`. Use exact capitalization and join each step with a dot inside a single quoted key.
+
+- `Grids` selects the list of compartments.
+- `0` selects the first compartment. Indexes start at zero.
+- `_props` belongs to that compartment. Keep it in the path.
+- `cellsH` sets the width to 6. `cellsV` sets the height to 9.
+
+Only the first compartment changes. The backpack's external size stays the same. Pasting the full `Grids` array is unsupported.
+
+With exactly these four changes on the stock items, look for `[KIM] Applied 4 numeric property change(s).` in the server log.
 
 ## Before resizing or uninstalling
 
@@ -44,7 +70,7 @@ To uninstall, empty resized containers while the mod is still active, close the 
 
 ## Compatibility and limits
 
-Tested on SPT 5.0.0 with the GP-25 recoil pad and Transformer Backpack. Fika compatibility unknown.
+Targets SPT 5.0.x (~5.0.0). For the original SPT 5.0.0 build, see v0.2.0. Fika compatibility unknown.
 
 - KIM edits existing, writable, non-null numeric properties in memory. The original database files stay untouched.
 - Paths can cross supported nested model objects and indexed arrays/lists. Dictionaries, strings, booleans, nulls, struct traversal and replacing collection elements directly are unsupported. KIM cannot add or remove entries.
@@ -69,4 +95,4 @@ Thanks to Hidd for the Transformer Backpack example. No game assets or game bina
 
 ## Building on Windows
 
-Install the .NET 10 SDK. Run `BUILD.cmd` for an installation at `C:\SPT`, or run `BUILD.cmd "D:\YourSPT"` from Command Prompt. The script references your local SPT assemblies. It stages the mod under `release/SPT_Runtime/user/mods/KaiItemModifier/`. Zip the staged SPT_Runtime folder for distribution. Keep the existing LICENSE.md in the repository.
+Install the .NET 10 SDK. Run `BUILD.cmd` for an installation at `C:\SPT`, or run `BUILD.cmd "D:\YourSPT"` from Command Prompt. The script references your local SPT assemblies. It stages the mod under `release-dll-only/SPT_Runtime/user/mods/KaiItemModifier/`. Package only the DLL under the same relative path. Keep the existing LICENSE.md in the repository.

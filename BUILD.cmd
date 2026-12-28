@@ -17,10 +17,9 @@ set "RC=%ERRORLEVEL%"
 type build.log
 if not "%RC%"=="0" goto failed
 if not exist "build\KaiItemModifier.dll" goto failed
-set "OUTPUT=release\SPT_Runtime\user\mods\KaiItemModifier"
+set "OUTPUT=release-dll-only\SPT_Runtime\user\mods\KaiItemModifier"
 if not exist "%OUTPUT%" mkdir "%OUTPUT%"
 copy /y "build\KaiItemModifier.dll" "%OUTPUT%\KaiItemModifier.dll" >nul || goto failed
-copy /y "config.json" "%OUTPUT%\config.json" >nul || goto failed
 echo.
 echo BUILD SUCCESS. Release files are in %OUTPUT%
 echo Close SPT before copying the staged KaiItemModifier folder.
